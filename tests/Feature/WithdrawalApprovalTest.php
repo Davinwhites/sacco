@@ -181,7 +181,7 @@ class WithdrawalApprovalTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee(route('withdrawals.index'))
-            ->assertSee('Withdrawal approvals');
+            ->assertSee('Withdrawal Approvals');
         $this->get(route('savings.show', $this->account))
             ->assertOk()
             ->assertDontSee('Request a withdrawal');
