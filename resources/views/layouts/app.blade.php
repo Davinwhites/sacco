@@ -47,7 +47,7 @@
                 @endcanany
 
                 {{-- Accounts --}}
-                @canany(['savings.view', 'loans.applications.review', 'loans.products.manage', 'fees.view', 'shares.manage', 'shares.purchase.post'])
+                @canany(['savings.view', 'loans.applications.view', 'loans.products.manage', 'fees.view', 'shares.manage', 'shares.purchase.post'])
                 <div class="sidebar-group {{ request()->routeIs('savings.*', 'loan-applications.*', 'loan-products.*', 'processing-fees.*') ? 'open' : '' }}">
                     <button type="button" class="sidebar-group-toggle">
                         <svg class="sidebar-icon" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
@@ -56,7 +56,7 @@
                     </button>
                     <div class="sidebar-group-items">
                         @can('savings.view')<a class="sidebar-link {{ request()->routeIs('savings.*') ? 'active' : '' }}" href="{{ route('savings.index') }}">Savings Accounts</a>@endcan
-                        @can('loans.applications.review')<a class="sidebar-link {{ request()->routeIs('loan-applications.*') ? 'active' : '' }}" href="{{ route('loan-applications.index') }}">Loan Applications</a>@endcan
+                        @can('loans.applications.view')<a class="sidebar-link {{ request()->routeIs('loan-applications.*') ? 'active' : '' }}" href="{{ route('loan-applications.index') }}">{{ auth()->user()->role === 'credit_approver' ? 'Disbursement Approvals' : 'Loan Applications' }}</a>@endcan
                         @can('loans.products.manage')<a class="sidebar-link {{ request()->routeIs('loan-products.*') ? 'active' : '' }}" href="{{ route('loan-products.index') }}">Loan Products</a>@endcan
                         @can('fees.view')<a class="sidebar-link {{ request()->routeIs('processing-fees.*') ? 'active' : '' }}" href="{{ route('processing-fees.index') }}">Loan Fees</a>@endcan
                         @can('shares.manage')<a class="sidebar-link {{ request()->routeIs('shares.settings') ? 'active' : '' }}" href="{{ route('shares.settings') }}">Share Settings</a>@endcan

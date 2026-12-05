@@ -18,6 +18,7 @@ use App\Http\Controllers\MemberStatementController;
 use App\Http\Controllers\OperatingExpenseController;
 use App\Http\Controllers\PlatformAuthController;
 use App\Http\Controllers\PlatformTenantController;
+use App\Http\Controllers\PrivilegedLoginController;
 use App\Http\Controllers\ProcessingFeeController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SavingsController;
@@ -43,6 +44,13 @@ Route::middleware('guest')->group(function (): void {
         ->middleware('throttle:5,1,member-login-code-verify')->name('member.login-code.verify');
     Route::post('/member/login-code/resend', [MemberPinAuthController::class, 'resendCode'])
         ->middleware('throttle:3,15,member-login-code-resend')->name('member.login-code.resend');
+    Route::get('/staff/login-code', [PrivilegedLoginController::class, 'show'])->name('privileged.login-code.show');
+    Route::post('/staff/login-code', [PrivilegedLoginController::class, 'verify'])
+        ->middleware('throttle:5,1,privileged-login-code-verify')->name('privileged.login-code.verify');
+    Route::post('/staff/login-code/resend', [PrivilegedLoginController::class, 'resend'])
+        ->middleware('throttle:3,15,privileged-login-code-resend')->name('privileged.login-code.resend');
+    Route::post('/staff/login-code/cancel', [PrivilegedLoginController::class, 'cancel'])
+        ->name('privileged.login-code.cancel');
     Route::get('/staff/login', [AuthController::class, 'showLogin'])->name('staff.login');
     Route::post('/staff/login', [AuthController::class, 'staffLogin'])->middleware('throttle:5,1')->name('staff.login.submit');
     Route::get('/system-admin/login', [AuthController::class, 'showSystemAdminLogin'])->name('system-admin.login');
@@ -96,15 +104,15 @@ Route::middleware(['auth', 'auth.session', 'tenant'])->group(function (): void {
     Route::patch('/loan-products/{product}/status', [LoanProductController::class, 'updateStatus'])
         ->middleware('permission:loans.products.manage')->name('loan-products.status');
     Route::get('/loan-applications', [LoanApplicationController::class, 'index'])
-        ->middleware('permission:loans.applications.review')->name('loan-applications.index');
+        ->middleware('permission:loans.applications.view')->name('loan-applications.index');
     Route::post('/loan-applications/{application}/decision', [LoanApplicationController::class, 'decide'])
         ->middleware('permission:loans.applications.review')->name('loan-applications.decision');
+    Route::post('/loan-applications/{application}/disbursement-decision', [LoanApplicationController::class, 'decideDisbursement'])
+        ->middleware('permission:loans.disburse.approve')->name('loan-applications.disbursement-decision');
     Route::get('/loan-repayments', [LoanRepaymentController::class, 'index'])
         ->middleware('permission:loans.repay')->name('loan-repayments.index');
     Route::post('/loan-repayments/{loan}', [LoanRepaymentController::class, 'store'])
         ->middleware('permission:loans.repay')->name('loan-repayments.store');
-    Route::post('/loan-repayments/approved-applications/{application}/issue', [LoanRepaymentController::class, 'issueApproved'])
-        ->middleware('permission:loans.disburse')->name('loan-repayments.issue-approved');
 
     Route::get('/audit', [AuditLogController::class, 'index'])
         ->middleware('permission:audit.view')->name('audit.index');

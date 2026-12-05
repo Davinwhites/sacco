@@ -85,6 +85,8 @@ class StaffUserController extends Controller
                 'role' => $data['role'],
                 'is_active' => (bool) $data['is_active'],
             ])->save();
+            DB::table('privileged_login_challenges')->where('user_id', $lockedStaff->id)
+                ->whereNull('used_at')->update(['used_at' => now(), 'updated_at' => now()]);
 
             app(AuditLogger::class)->log(
                 'user.updated',

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Member;
 use App\Models\User;
 use App\Notifications\MemberLoginCodeNotification;
+use App\Notifications\PrivilegedLoginCodeNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -17,6 +18,7 @@ class SharedRoleCredentialsTest extends TestCase
 
     public function test_login_and_logout_regenerate_the_session_id(): void
     {
+        Notification::fake();
         $tenantAdmin = User::factory()->create([
             'role' => 'system_admin',
             'password' => Hash::make('administrator-password'),
@@ -28,7 +30,10 @@ class SharedRoleCredentialsTest extends TestCase
             'tenant_code' => 'ASIFIWE',
             'email' => $tenantAdmin->email,
             'password' => 'administrator-password',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('privileged.login-code.show'));
+        $code = Notification::sent($tenantAdmin, PrivilegedLoginCodeNotification::class)->first()->code;
+        $this->post(route('privileged.login-code.verify'), ['code' => $code])
+            ->assertRedirect(route('dashboard'));
 
         $sessionIdAfterLogin = $this->app['session.store']->getId();
         $this->assertNotSame($sessionIdBeforeLogin, $sessionIdAfterLogin);
@@ -43,12 +48,13 @@ class SharedRoleCredentialsTest extends TestCase
     public function test_same_email_and_password_can_sign_in_through_each_role_specific_entry(): void
     {
         Notification::fake();
-        $tenantId = User::factory()->create([
+        $tenantAdmin = User::factory()->create([
             'role' => 'system_admin',
             'email' => 'asifiwe@gmail.com',
             'password' => Hash::make('12345'),
             'is_active' => true,
-        ])->tenant_id;
+        ]);
+        $tenantId = $tenantAdmin->tenant_id;
         $member = Member::withoutGlobalScopes()->forceCreate([
             'tenant_id' => $tenantId,
             'member_no' => 'DEMO-SHARED-001',
@@ -73,7 +79,7 @@ class SharedRoleCredentialsTest extends TestCase
             'password' => Hash::make('12345'),
             'is_active' => true,
         ]);
-        User::factory()->create([
+        $platformAdmin = User::factory()->create([
             'tenant_id' => null,
             'role' => 'platform_admin',
             'email' => 'asifiwe@gmail.com',
@@ -85,7 +91,10 @@ class SharedRoleCredentialsTest extends TestCase
             'tenant_code' => 'ASIFIWE',
             'email' => 'asifiwe@gmail.com',
             'password' => '12345',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('privileged.login-code.show'));
+        $adminCode = Notification::sent($tenantAdmin, PrivilegedLoginCodeNotification::class)->first()->code;
+        $this->post(route('privileged.login-code.verify'), ['code' => $adminCode])
+            ->assertRedirect(route('dashboard'));
         $this->post(route('logout'))->assertRedirect(route('system-admin.login'));
 
         $this->post(route('member.login'), [
@@ -108,7 +117,10 @@ class SharedRoleCredentialsTest extends TestCase
         $this->post(route('platform.login.submit'), [
             'email' => 'asifiwe@gmail.com',
             'password' => '12345',
-        ])->assertRedirect(route('platform.tenants.index'));
+        ])->assertRedirect(route('privileged.login-code.show'));
+        $platformCode = Notification::sent($platformAdmin, PrivilegedLoginCodeNotification::class)->first()->code;
+        $this->post(route('privileged.login-code.verify'), ['code' => $platformCode])
+            ->assertRedirect(route('platform.tenants.index'));
     }
 
     public function test_password_reset_response_does_not_reveal_duplicate_accounts(): void

@@ -6,8 +6,10 @@ use App\Models\Member;
 use App\Models\Scopes\TenantScope;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\PrivilegedLoginCodeNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class TenantIsolationTest extends TestCase
@@ -16,6 +18,7 @@ class TenantIsolationTest extends TestCase
 
     public function test_system_admin_login_requires_a_valid_organization_code_and_restricts_dashboard_data(): void
     {
+        Notification::fake();
         $tenantA = Tenant::query()->where('code', 'ASIFIWE')->firstOrFail();
         $tenantB = Tenant::query()->create([
             'code' => 'OTHER',
@@ -61,7 +64,10 @@ class TenantIsolationTest extends TestCase
             'tenant_code' => 'asifiwe',
             'email' => 'staff-a@example.test',
             'password' => 'correct-password',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('privileged.login-code.show'));
+        $code = Notification::sent($userA, PrivilegedLoginCodeNotification::class)->first()->code;
+        $this->post(route('privileged.login-code.verify'), ['code' => $code])
+            ->assertRedirect(route('dashboard'));
 
         $this->actingAs($userA);
         $this->assertTrue((new Member)->hasGlobalScope(TenantScope::class));

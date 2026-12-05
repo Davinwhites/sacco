@@ -6,6 +6,7 @@ use App\Domain\Security\PermissionMatrix;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Rules\MemberPin;
+use App\Services\Auth\PrivilegedLoginChallengeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,17 +31,21 @@ class AuthController extends Controller
         return view('auth.system-admin-login');
     }
 
-    public function staffLogin(Request $request): RedirectResponse
+    public function staffLogin(Request $request, PrivilegedLoginChallengeService $challenges): RedirectResponse
     {
-        return $this->authenticate($request, 'staff');
+        return $this->authenticate($request, 'staff', $challenges);
     }
 
-    public function systemAdminLogin(Request $request): RedirectResponse
+    public function systemAdminLogin(Request $request, PrivilegedLoginChallengeService $challenges): RedirectResponse
     {
-        return $this->authenticate($request, 'system_admin');
+        return $this->authenticate($request, 'system_admin', $challenges);
     }
 
-    private function authenticate(Request $request, string $audience): RedirectResponse
+    private function authenticate(
+        Request $request,
+        string $audience,
+        PrivilegedLoginChallengeService $challenges,
+    ): RedirectResponse
     {
         $credentials = $request->validate([
             'tenant_code' => ['required', 'string', 'max:24'],
@@ -67,6 +72,10 @@ class AuthController extends Controller
         }
 
         $user = $matches->first();
+        if ($challenges->requiresMfa($user)) {
+            return $challenges->begin($request, $user, $request->boolean('remember'));
+        }
+
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
         $user->forceFill(['last_login_at' => now()])->save();
@@ -155,6 +164,8 @@ class AuthController extends Controller
                 DB::table('member_login_challenges')->where('user_id', $user->id)
                     ->whereNull('used_at')->update(['used_at' => now(), 'updated_at' => now()]);
             }
+            DB::table('privileged_login_challenges')->where('user_id', $user->id)
+                ->whereNull('used_at')->update(['used_at' => now(), 'updated_at' => now()]);
 
             if (config('session.driver') === 'database') {
                 DB::table(config('session.table'))

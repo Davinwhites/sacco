@@ -24,6 +24,11 @@ class LoanRequestWorkflowTest extends TestCase
             'is_active' => true,
             'password' => Hash::make('administrator-password'),
         ]);
+        $creditApprover = User::factory()->create([
+            'tenant_id' => $administrator->tenant_id,
+            'role' => 'credit_approver',
+            'is_active' => true,
+        ]);
         $finalDueDate = CarbonImmutable::today()->addMonthsNoOverflow(3)->toDateString();
 
         $this->actingAs($administrator)->post(route('loan-products.store'), [
@@ -118,14 +123,49 @@ class LoanRequestWorkflowTest extends TestCase
             ->assertSee('Loan Request Member')
             ->assertSee('Purchase equipment for my small business.')
             ->assertSee('12,360.00 UGX estimated')
-            ->assertSee('Approve and give loan');
+            ->assertSee('Approve request for separate disbursement review');
         $this->post(route('loan-applications.decision', $application->id), [
             'decision' => 'approved',
         ])->assertRedirect(route('loan-applications.index'));
         $this->assertDatabaseHas('loan_applications', [
             'id' => $application->id,
+            'status' => 'approved',
+            'decided_by' => $administrator->id,
+        ]);
+        $this->post(route('loan-applications.disbursement-decision', $application->id), [
+            'decision' => 'approved',
+            'disbursed_on' => today()->toDateString(),
+        ])->assertForbidden();
+        $this->assertDatabaseCount('loans', 0);
+
+        DB::table('loan_applications')->where('id', $application->id)
+            ->update(['decided_by' => $creditApprover->id]);
+        $this->flushSession();
+        $this->actingAs($creditApprover)
+            ->post(route('loan-applications.disbursement-decision', $application->id), [
+                'decision' => 'approved',
+                'disbursed_on' => today()->toDateString(),
+            ])
+            ->assertSessionHasErrors('decision');
+        $this->assertDatabaseCount('loans', 0);
+        DB::table('loan_applications')->where('id', $application->id)
+            ->update(['decided_by' => $administrator->id]);
+
+        $this->flushSession();
+        $this->actingAs($creditApprover)
+            ->get(route('loan-applications.index'))
+            ->assertOk()
+            ->assertSee('Loan Request Member')
+            ->assertSee('Approve and disburse');
+        $this->post(route('loan-applications.disbursement-decision', $application->id), [
+            'decision' => 'approved',
+            'disbursed_on' => today()->toDateString(),
+        ])->assertRedirect(route('loan-applications.index'));
+        $this->assertDatabaseHas('loan_applications', [
+            'id' => $application->id,
             'status' => 'disbursed',
             'decided_by' => $administrator->id,
+            'disbursement_decided_by' => $creditApprover->id,
         ]);
         $loan = DB::table('loans')->where('loan_application_id', $application->id)->firstOrFail();
         $this->assertSame('active', $loan->status);
@@ -133,6 +173,11 @@ class LoanRequestWorkflowTest extends TestCase
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'loan.disbursed',
             'reference' => $loan->loan_no,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'loan.disbursement.approved',
+            'user_id' => $creditApprover->id,
+            'subject_id' => $application->id,
         ]);
         $this->assertDatabaseHas('journal_entries', [
             'id' => $loan->disbursement_journal_id,

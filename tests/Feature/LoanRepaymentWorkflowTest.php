@@ -166,7 +166,7 @@ class LoanRepaymentWorkflowTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_admin_can_issue_a_previously_approved_application_so_it_appears_in_repayments(): void
+    public function test_legacy_approved_application_cannot_bypass_first_stage_review(): void
     {
         [$admin, $member, $existingLoanId] = $this->createLoan();
         DB::table('loans')->where('id', $existingLoanId)->update(['status' => 'settled']);
@@ -188,63 +188,41 @@ class LoanRepaymentWorkflowTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $creditApprover = User::factory()->create([
+            'tenant_id' => $admin->tenant_id,
+            'role' => 'credit_approver',
+            'is_active' => true,
+        ]);
 
-        $this->actingAs($admin)
-            ->get(route('loan-repayments.index'))
+        $this->actingAs($creditApprover)
+            ->get(route('loan-applications.index'))
             ->assertOk()
-            ->assertSee('Approved borrowers missing from repayments')
+            ->assertSee('Loan disbursement approvals')
             ->assertSee('Repayment Test Member')
-            ->assertSee('120,300.08')
-            ->assertSee('Confirm given');
+            ->assertSee('Approve and disburse');
 
-        $this->post(route('loan-repayments.issue-approved', $applicationId), [
+        $this->post(route('loan-applications.disbursement-decision', $applicationId), [
+            'decision' => 'approved',
             'disbursed_on' => today()->toDateString(),
-        ])->assertRedirect(route('loan-repayments.index'))
-            ->assertSessionHas('status');
+        ])->assertSessionHasErrors('decision');
 
-        $loan = DB::table('loans')->where('loan_application_id', $applicationId)->firstOrFail();
         $this->assertDatabaseHas('loan_applications', [
             'id' => $applicationId,
-            'status' => 'disbursed',
+            'status' => 'approved',
+            'disbursement_decided_by' => null,
         ]);
-        $this->assertDatabaseHas('loan_schedules', [
-            'loan_id' => $loan->id,
-            'instalment_no' => 1,
-            'principal_due' => '59950.04',
-            'interest_due' => '200.00',
-        ]);
-
-        $this->get(route('loan-repayments.index'))
-            ->assertOk()
-            ->assertSee($loan->loan_no)
-            ->assertSee('Repayment Test Member');
-
-        $this->post(route('loan-repayments.store', $loan->id), [
-            'amount' => '120300.08',
-            'business_date' => today()->toDateString(),
-            'reference' => 'DEMO-FINAL-RECEIPT',
-            'idempotency_key' => (string) Str::uuid(),
-        ])->assertRedirect(route('loan-repayments.index'));
-        $this->assertDatabaseHas('loans', [
-            'id' => $loan->id,
-            'status' => 'settled',
-            'principal_outstanding' => '0.00',
-        ]);
-        $this->get(route('loan-repayments.index'))
-            ->assertOk()
-            ->assertSee('No loans with outstanding balances')
-            ->assertSee('DEMO-FINAL-RECEIPT');
+        $this->assertDatabaseMissing('loans', ['loan_application_id' => $applicationId]);
     }
 
-    public function test_cashier_cannot_issue_a_legacy_approved_loan(): void
+    public function test_cashier_cannot_use_the_removed_legacy_issue_endpoint(): void
     {
         $cashier = User::factory()->create(['role' => 'cashier', 'is_active' => true]);
 
         $this->actingAs($cashier)
-            ->post(route('loan-repayments.issue-approved', 1), [
+            ->post('/loan-repayments/1/issue-approved', [
                 'disbursed_on' => today()->toDateString(),
             ])
-            ->assertForbidden();
+            ->assertNotFound();
     }
 
     /**

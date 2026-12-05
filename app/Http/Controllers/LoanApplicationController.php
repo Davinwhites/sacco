@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Security\PermissionMatrix;
 use App\Services\Audit\AuditLogger;
 use App\Services\Loans\LoanDisbursementService;
 use App\Services\Loans\LoanQuoteService;
@@ -94,7 +95,11 @@ class LoanApplicationController extends Controller
 
     public function index(TenantContext $tenantContext): View
     {
-        $applications = DB::table('loan_applications as applications')
+        $isDisbursementApprover = PermissionMatrix::can(
+            auth()->user()?->role,
+            'loans.disburse.approve',
+        );
+        $applicationsQuery = DB::table('loan_applications as applications')
             ->join('members', function ($join): void {
                 $join->on('members.id', '=', 'applications.member_id')
                     ->on('members.tenant_id', '=', 'applications.tenant_id');
@@ -130,6 +135,11 @@ class LoanApplicationController extends Controller
                 'applications.quoted_interest',
                 'applications.quote_schedule',
                 'applications.decision_reason',
+                'applications.prepared_by',
+                'applications.decided_by',
+                'applications.disbursement_decided_by',
+                'applications.disbursement_decided_at',
+                'applications.disbursement_decision_reason',
                 'applications.created_at',
                 'loans.loan_no',
                 'loans.disbursed_on',
@@ -141,22 +151,25 @@ class LoanApplicationController extends Controller
                 'versions.payment_frequency',
                 'preparers.name as preparer_name',
             ])
-            ->paginate(20);
+            ->when(
+                $isDisbursementApprover,
+                fn ($query) => $query->where('applications.status', 'approved'),
+            );
+        $applications = $applicationsQuery->paginate(20);
 
-        return view('loans.applications', compact('applications'));
+        return view('loans.applications', compact('applications', 'isDisbursementApprover'));
     }
 
     public function decide(
         Request $request,
         int $application,
         TenantContext $tenantContext,
-        LoanDisbursementService $disbursements,
     ): RedirectResponse {
         $data = $request->validate([
             'decision' => ['required', 'in:approved,rejected'],
             'reason' => ['nullable', 'string', 'max:1000', 'required_if:decision,rejected'],
         ]);
-        $result = DB::transaction(function () use ($application, $data, $request, $tenantContext, $disbursements): array {
+        $status = DB::transaction(function () use ($application, $data, $request, $tenantContext): string {
             $record = DB::table('loan_applications')
                 ->where('tenant_id', $tenantContext->id())
                 ->where('id', $application)
@@ -167,11 +180,7 @@ class LoanApplicationController extends Controller
                 throw ValidationException::withMessages(['decision' => 'This loan request has already been reviewed.']);
             }
 
-            $disbursement = null;
-            if ($data['decision'] === 'approved') {
-                $disbursement = $disbursements->disburse($record, (int) $request->user()->id);
-            }
-            $status = $data['decision'] === 'approved' ? 'disbursed' : 'rejected';
+            $status = $data['decision'];
 
             DB::table('loan_applications')
                 ->where('tenant_id', $tenantContext->id())
@@ -195,10 +204,91 @@ class LoanApplicationController extends Controller
                 $tenantContext->id(),
             );
 
+            return $status;
+        });
+
+        $message = $status === 'approved'
+            ? "Loan request #{$application} approved and awaiting independent disbursement approval."
+            : "Loan request #{$application} rejected.";
+
+        return redirect()->route('loan-applications.index')
+            ->with('status', $message);
+    }
+
+    public function decideDisbursement(
+        Request $request,
+        int $application,
+        TenantContext $tenantContext,
+        LoanDisbursementService $disbursements,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+            'disbursed_on' => ['required_if:decision,approved', 'nullable', 'date', 'before_or_equal:today'],
+            'reason' => ['nullable', 'string', 'max:1000', 'required_if:decision,rejected'],
+        ]);
+
+        $result = DB::transaction(function () use ($application, $data, $request, $tenantContext, $disbursements): array {
+            $record = DB::table('loan_applications')
+                ->where('tenant_id', $tenantContext->id())
+                ->where('id', $application)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($record, 404);
+            if ($record->status !== 'approved' || $record->disbursement_decided_by !== null) {
+                throw ValidationException::withMessages([
+                    'decision' => 'This loan is not waiting for disbursement approval.',
+                ]);
+            }
+            if ($record->decided_by === null
+                || (int) $record->decided_by === (int) $request->user()->id
+                || (int) $record->prepared_by === (int) $request->user()->id) {
+                throw ValidationException::withMessages([
+                    'decision' => 'A different authorized staff member must approve this disbursement.',
+                ]);
+            }
+            if (DB::table('loans')
+                ->where('tenant_id', $tenantContext->id())
+                ->where('loan_application_id', $application)
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'decision' => 'A loan record already exists for this application.',
+                ]);
+            }
+
+            $actorId = (int) $request->user()->id;
+            $approved = $data['decision'] === 'approved';
+            $status = $approved ? 'disbursed' : 'rejected';
+            $disbursement = $approved
+                ? $disbursements->disburse($record, $actorId, $data['disbursed_on'])
+                : null;
+
+            DB::table('loan_applications')
+                ->where('tenant_id', $tenantContext->id())
+                ->where('id', $application)
+                ->update([
+                    'status' => $status,
+                    'disbursement_decided_by' => $actorId,
+                    'disbursement_decided_at' => now(),
+                    'disbursement_decision_reason' => $data['reason'] ?? null,
+                    'updated_at' => now(),
+                ]);
+
+            app(AuditLogger::class)->log(
+                $approved ? 'loan.disbursement.approved' : 'loan.disbursement.rejected',
+                $actorId,
+                'loan_application',
+                $application,
+                (string) $application,
+                $data['reason'] ?? null,
+                ['status' => 'approved'],
+                ['status' => $status],
+                $tenantContext->id(),
+            );
+
             if ($disbursement) {
                 app(AuditLogger::class)->log(
                     'loan.disbursed',
-                    (int) $request->user()->id,
+                    $actorId,
                     'loan',
                     $disbursement['loan_id'],
                     $disbursement['loan_no'],
@@ -211,15 +301,14 @@ class LoanApplicationController extends Controller
                 );
             }
 
-            return ['status' => $status, 'disbursement' => $disbursement];
+            return ['status' => $status, 'loan' => $disbursement];
         });
 
-        $message = $result['disbursement']
-            ? "Loan {$result['disbursement']['loan_no']} approved and given to the member."
-            : "Loan request #{$application} rejected.";
+        $message = $result['loan']
+            ? "Loan {$result['loan']['loan_no']} independently approved and disbursed."
+            : "Disbursement for loan request #{$application} rejected.";
 
-        return redirect()->route('loan-applications.index')
-            ->with('status', $message);
+        return redirect()->route('loan-applications.index')->with('status', $message);
     }
 
     private function activeProductVersion(int $versionId, int $tenantId): object

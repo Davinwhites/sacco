@@ -56,6 +56,8 @@ class AccountSecurityController extends Controller
                 DB::table('member_login_challenges')->where('user_id', $user->id)
                     ->whereNull('used_at')->update(['used_at' => now(), 'updated_at' => now()]);
             }
+            DB::table('privileged_login_challenges')->where('user_id', $user->id)
+                ->whereNull('used_at')->update(['used_at' => now(), 'updated_at' => now()]);
 
             if (config('session.driver') === 'database') {
                 DB::table(config('session.table'))

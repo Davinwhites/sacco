@@ -38,11 +38,12 @@ final class SecurityPolicyTest extends TestCase
         }
     }
 
-    public function test_only_system_administrators_can_issue_previously_approved_loans(): void
+    public function test_only_credit_approvers_can_approve_loan_disbursement(): void
     {
-        $this->assertTrue(PermissionMatrix::can('system_admin', 'loans.disburse'));
-        $this->assertFalse(PermissionMatrix::can('cashier', 'loans.disburse'));
-        $this->assertFalse(PermissionMatrix::can('auditor', 'loans.disburse'));
+        $this->assertFalse(PermissionMatrix::can('system_admin', 'loans.disburse.approve'));
+        $this->assertTrue(PermissionMatrix::can('credit_approver', 'loans.disburse.approve'));
+        $this->assertFalse(PermissionMatrix::can('cashier', 'loans.disburse.approve'));
+        $this->assertFalse(PermissionMatrix::can('auditor', 'loans.disburse.approve'));
     }
 
     public function test_maker_checker(): void

@@ -17,44 +17,6 @@
         <p>Enter the amount actually received, the payment date, and the receipt or bank reference. Each posting updates the loan schedule and accounting journal. Payments greater than the total remaining balance are rejected.</p>
     </div>
 
-    @if ($approvedApplications->isNotEmpty())
-        <section class="panel">
-            <div class="panel-heading">
-                <div>
-                    <span class="eyebrow">APPROVED, NOT YET ISSUED</span>
-                    <h2>Approved borrowers missing from repayments</h2>
-                    <p class="muted">These older approved requests do not have a loan record yet. Confirm the money was given before issuing them into the repayment register.</p>
-                </div>
-            </div>
-            <div class="table-wrap">
-                <table>
-                    <thead><tr><th>Member</th><th>Approved principal</th><th>Total scheduled</th><th>Approved on</th><th>Issue loan</th></tr></thead>
-                    <tbody>
-                    @foreach ($approvedApplications as $application)
-                        <tr>
-                            <td><strong>{{ $application->full_name }}</strong><small class="block muted">{{ $application->member_no }}</small><small class="block muted">Application #{{ $application->id }}</small></td>
-                            <td>{{ \App\Domain\Support\Money::format((string) $application->amount) }} {{ $activeTenant->currency }}</td>
-                            <td>{{ \App\Domain\Support\Money::format((string) $application->quoted_total) }} {{ $activeTenant->currency }}<small class="block muted">Interest {{ \App\Domain\Support\Money::format((string) $application->quoted_interest) }} {{ $activeTenant->currency }}</small></td>
-                            <td>{{ \Illuminate\Support\Carbon::parse($application->created_at)->format('d M Y') }}<small class="block muted">Final due {{ $application->requested_due_date ?: 'not recorded' }}</small></td>
-                            <td>
-                                @can('loans.disburse')
-                                    <form method="post" action="{{ route('loan-repayments.issue-approved', $application->id) }}" class="form-stack">
-                                        @csrf
-                                        <label>Date funds were given<input type="date" name="disbursed_on" max="{{ today()->toDateString() }}" value="{{ today()->toDateString() }}" required></label>
-                                        <button class="button button-primary" type="submit">Confirm given &amp; add loan</button>
-                                    </form>
-                                @else
-                                    <span class="muted">Ask a system administrator to record the disbursement date.</span>
-                                @endcan
-                            </td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    @endif
-
     <section class="panel">
         <div class="table-wrap">
             <table>

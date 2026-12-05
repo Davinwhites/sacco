@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\Member;
 use App\Models\SavingsAccount;
 use App\Models\User;
+use App\Notifications\PrivilegedLoginCodeNotification;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class StaffAccessTest extends TestCase
@@ -67,6 +69,7 @@ class StaffAccessTest extends TestCase
 
     public function test_system_admin_and_staff_have_separate_sign_in_routes(): void
     {
+        Notification::fake();
         $administrator = User::factory()->create([
             'role' => 'system_admin',
             'is_active' => true,
@@ -103,7 +106,11 @@ class StaffAccessTest extends TestCase
             'tenant_code' => 'ASIFIWE',
             'email' => $administrator->email,
             'password' => 'administrator-password',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('privileged.login-code.show'));
+        $this->assertGuest();
+        $code = Notification::sent($administrator, PrivilegedLoginCodeNotification::class)->first()->code;
+        $this->post(route('privileged.login-code.verify'), ['code' => $code])
+            ->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($administrator);
     }
 
