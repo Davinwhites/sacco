@@ -98,7 +98,7 @@ class LoanRepaymentWorkflowTest extends TestCase
         $this->assertStringContainsString('Current loan balance remaining', $statement);
         $this->assertStringContainsString('960.00', $statement);
         $this->assertStringContainsString('CASH-RECEIPT-001', $statement);
-        $this->assertStringContainsString($cashier->name, $statement);
+        $this->assertStringContainsString(e($cashier->name), $statement);
     }
 
     public function test_repayment_cannot_exceed_the_total_loan_balance(): void

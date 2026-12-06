@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\SecurityHeaders;
 use App\Models\Member;
 use App\Models\User;
 use App\Notifications\MemberLoginCodeNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -72,6 +74,35 @@ class PublicSiteTest extends TestCase
                 'height' => $dimensions[1],
             ];
         }, $manifest['icons']));
+    }
+
+    public function test_security_headers_are_applied_and_hsts_requires_production_https(): void
+    {
+        $response = $this->get(route('home'))
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader(
+                'Content-Security-Policy',
+                "base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+            );
+        $this->assertFalse($response->baseResponse->headers->has('Strict-Transport-Security'));
+
+        $previousEnvironment = $this->app['env'];
+        $this->app['env'] = 'production';
+        try {
+            $secureResponse = app(SecurityHeaders::class)->handle(
+                Request::create('https://localhost/'),
+                fn () => new Response('OK'),
+            );
+            $this->assertSame(
+                'max-age=31536000',
+                $secureResponse->headers->get('Strict-Transport-Security'),
+            );
+        } finally {
+            $this->app['env'] = $previousEnvironment;
+        }
     }
 
     public function test_public_login_form_uses_https_when_served_behind_a_trusted_proxy(): void

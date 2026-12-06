@@ -64,7 +64,7 @@ Generate `APP_KEY` with `php artisan key:generate --show` in a trusted local env
 ### Deploy and verify
 
 1. Deploy the private repository. The container builds frontend assets and installs PHP 8.3 with `pdo_pgsql`, `pdo_mysql`, `mbstring`, `bcmath`, `gd`, and `zip`. At startup it runs `php artisan migrate --force`, then caches configuration, routes, and views before Apache starts. The root and legacy `/login` routes are controller/redirect routes so route caching is supported.
-2. Confirm the host health check succeeds at `/up`, HTTPS redirects/links stay on the service hostname, the login and email workflows use the configured mail provider, and an uploaded test photo remains private and survives a redeploy. Remove test data after verification.
+2. Confirm the host health check succeeds at `/up`, HTTPS redirects/links stay on the service hostname, security response headers are present, the login and email workflows use the configured mail provider, and an uploaded test photo remains private and survives a redeploy. Remove test data after verification.
 3. Use a host-provided one-off console/command facility to create the platform administrator with `php artisan platform:make-admin`; then provision a tenant administrator through the documented CLI workflow. Public admin self-registration remains disabled. Do not rely on an ephemeral container shell for persistent setup.
 4. Verify the app can be installed from the browser's install prompt or the browser menu. The service worker uses network-first navigation and only caches the explicit static-asset allowlist plus `offline.html`; it never caches navigation HTML or API responses. Test on a private device and uninstall/clear site data when finished.
 5. Configure scheduled encrypted backups for the database and object bucket, test restoration, and keep a documented incident/credential-rotation process. Free providers may not include reliable backups or uptime.
@@ -75,12 +75,15 @@ Run the current suite with:
 
 ```powershell
 php artisan test
+composer audit --locked
+npm audit
 ```
 
 ## Implemented in this workspace
 
 - Laravel 13 shared web application for multiple SACCO tenants, branded ANKOLE WOMEN AND YOUTH ENTREPRENEURS SACCO (AWOYE), with organization-code member/staff sign-in, separate platform-admin provisioning, tenant-scoped records, tenant currency/account mappings, a public services home page, draft privacy/terms pages, SQLite development configuration, and rate-limited login/password-reset routes.
 - Active-user and password-change/reset session revocation, role/permission middleware, no public registration.
+- Global browser security headers, including anti-framing and MIME-sniffing protections; HSTS is sent only in production over HTTPS.
 - Tenant-admin member registration, activity audit browser, ledger/income overview, processing-fee receipt register, and tenant-scoped Excel-compatible CSV exports for member, savings, fee receipts, journal, and available audit records.
 - The staff dashboard shows tenant-scoped operational counts and, for roles with audit access, the latest recorded action names and staff actors without exposing transaction references.
 - System-admin staff screen for individual account creation, role assignment, deactivation/reactivation, and audit logging.
